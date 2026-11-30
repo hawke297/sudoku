@@ -3028,18 +3028,33 @@ function buildRuleDiagram(lessonId) {
     return out;
   };
 
-  const renderGridSvg = (rows, cols, cells, extraSvg = "", maxW = 240) => {
-    const [lastX, lastY] = cellXY(rows - 1, cols - 1);
-    const w = lastX + cellSize + 8;
-    const h = lastY + cellSize + 8;
+  const renderGridSvg = (rows, cols, cells, extraSvg = "", maxW = 240, showBlockDiv = null) => {
+    const useBlockDiv = showBlockDiv === null ? cols === 6 : showBlockDiv;
+    const xOf = (c) => 8 + c * (cellSize + gap) + (useBlockDiv && c >= 3 ? blockGap : 0);
+    const yOf = (r) => 8 + r * (cellSize + gap);
+    const w = xOf(cols - 1) + cellSize + 8;
+    const h = yOf(rows - 1) + cellSize + 8;
     let body = "";
-    if (cols > 3) {
-      const divX = cellXY(0, 2)[0] + cellSize + (gap + blockGap) / 2;
+    if (useBlockDiv && cols > 3) {
+      const divX = xOf(2) + cellSize + (gap + blockGap) / 2;
       body += `<line x1="${divX}" y1="4" x2="${divX}" y2="${h - 4}" stroke="var(--muted-fg)" stroke-width="2" stroke-dasharray="4 3" opacity="0.7" />`;
     }
-    for (const [r, c, spec] of cells) body += renderCell(r, c, spec);
+    for (const [r, c, spec] of cells) {
+      const [origX] = cellXY(r, c);
+      const dx = xOf(c) - origX;
+      body += dx === 0 ? renderCell(r, c, spec) : `<g transform="translate(${dx},0)">${renderCell(r, c, spec)}</g>`;
+    }
     body += extraSvg;
     return `<svg class="rule-diagram-svg" style="max-width:${maxW}px" viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
+  };
+
+  const linkLine = (r1, c1, r2, c2, opts = {}) => {
+    const useDiv = !!opts.blockDiv;
+    const xOf = (c) => 8 + c * (cellSize + gap) + (useDiv && c >= 3 ? blockGap : 0) + cellSize / 2;
+    const yOf = (r) => 8 + r * (cellSize + gap) + cellSize / 2;
+    const dash = opts.dashed ? ` stroke-dasharray="5 4"` : "";
+    const col = opts.color || "var(--pair-border)";
+    return `<line x1="${xOf(c1)}" y1="${yOf(r1)}" x2="${xOf(c2)}" y2="${yOf(r2)}" stroke="${col}" stroke-width="${opts.w || 2.4}"${dash} opacity="0.85" />`;
   };
 
   if (lessonId === "naked_single") {
@@ -3184,6 +3199,281 @@ function buildRuleDiagram(lessonId) {
       svg: renderGridSvg(3, 3, cells, "", 200),
       caption: "3 und 8 passen im ganzen Block nur in die zwei violetten Felder → alle übrigen Kandidaten dort (1, 5, 6, 9) rot streichen.",
       legend: ["violet", "red"],
+    };
+  }
+
+  if (lessonId === "naked_triple_quad") {
+    const cells = [
+      [0, 0, { kind: "pair", notes: [2, 5], hl: [2, 5] }],
+      [0, 1, { kind: "given", val: 1 }],
+      [0, 2, { kind: "pair", notes: [5, 8], hl: [5, 8] }],
+      [1, 0, { kind: "given", val: 3 }],
+      [1, 1, { kind: "pair", notes: [2, 8], hl: [2, 8] }],
+      [1, 2, { kind: "elim", notes: [2, 4, 8], struck: [2, 8] }],
+      [2, 0, { kind: "given", val: 6 }],
+      [2, 1, { kind: "given", val: 7 }],
+      [2, 2, { kind: "elim", notes: [5, 9], struck: [5] }],
+    ];
+    return {
+      svg: renderGridSvg(3, 3, cells, "", 200),
+      caption: "Die 3 violetten Felder teilen sich zusammen exakt {2, 5, 8} → in den roten Feldern werden 2, 5 und 8 gestrichen (Quad: 4 Felder / 4 Ziffern).",
+      legend: ["violet", "red"],
+    };
+  }
+
+  if (lessonId === "hidden_triple_quad") {
+    const cells = [
+      [0, 0, { kind: "pair", notes: [1, 3, 6, 9], hl: [3, 6, 9], struck: [1] }],
+      [0, 1, { kind: "given", val: 2 }],
+      [0, 2, { kind: "normal", notes: [1, 4, 5] }],
+      [1, 0, { kind: "pair", notes: [3, 5, 6], hl: [3, 6], struck: [5] }],
+      [1, 1, { kind: "given", val: 7 }],
+      [1, 2, { kind: "normal", notes: [1, 5] }],
+      [2, 0, { kind: "given", val: 8 }],
+      [2, 1, { kind: "pair", notes: [4, 6, 9], hl: [6, 9], struck: [4] }],
+      [2, 2, { kind: "normal", notes: [4, 5] }],
+    ];
+    return {
+      svg: renderGridSvg(3, 3, cells, "", 200),
+      caption: "3, 6 und 9 kommen im ganzen Block nur in den 3 violetten Feldern vor → fremde Kandidaten dort (1, 4, 5) rot streichen.",
+      legend: ["violet", "red"],
+    };
+  }
+
+  if (lessonId === "x_wing") {
+    const cells = [
+      [0, 0, { kind: "pair", notes: [5], hl: [5] }],
+      [0, 1, { kind: "normal", notes: [2, 8] }],
+      [0, 2, { kind: "pair", notes: [5], hl: [5] }],
+      [0, 3, { kind: "given", val: 1 }],
+      [1, 0, { kind: "elim", notes: [3, 5], struck: [5] }],
+      [1, 1, { kind: "given", val: 9 }],
+      [1, 2, { kind: "elim", notes: [5, 7], struck: [5] }],
+      [1, 3, { kind: "normal", notes: [2, 4] }],
+      [2, 0, { kind: "pair", notes: [5], hl: [5] }],
+      [2, 1, { kind: "given", val: 6 }],
+      [2, 2, { kind: "pair", notes: [5], hl: [5] }],
+      [2, 3, { kind: "normal", notes: [3, 8] }],
+    ];
+    const extra =
+      linkLine(0, 0, 2, 2, { dashed: true }) + linkLine(0, 2, 2, 0, { dashed: true });
+    return {
+      svg: renderGridSvg(3, 4, cells, extra, 260, false),
+      caption: "In Zeile 1 & Zeile 3 passt die 5 nur in Spalte 1 & Spalte 3 (violettes Rechteck) → in anderen Zeilen dieser Spalten wird 5 gestrichen.",
+      legend: ["violet", "red"],
+    };
+  }
+
+  if (lessonId === "swordfish_jellyfish") {
+    const cells = [
+      [0, 0, { kind: "pair", notes: [7], hl: [7] }],
+      [0, 1, { kind: "pair", notes: [7], hl: [7] }],
+      [0, 2, { kind: "given", val: 2 }],
+      [0, 3, { kind: "normal", notes: [1, 4] }],
+      [1, 0, { kind: "given", val: 9 }],
+      [1, 1, { kind: "pair", notes: [7], hl: [7] }],
+      [1, 2, { kind: "pair", notes: [7], hl: [7] }],
+      [1, 3, { kind: "normal", notes: [3, 8] }],
+      [2, 0, { kind: "elim", notes: [4, 7], struck: [7] }],
+      [2, 1, { kind: "given", val: 5 }],
+      [2, 2, { kind: "elim", notes: [6, 7], struck: [7] }],
+      [2, 3, { kind: "normal", notes: [1, 9] }],
+      [3, 0, { kind: "pair", notes: [7], hl: [7] }],
+      [3, 1, { kind: "given", val: 3 }],
+      [3, 2, { kind: "pair", notes: [7], hl: [7] }],
+      [3, 3, { kind: "given", val: 8 }],
+    ];
+    return {
+      svg: renderGridSvg(4, 4, cells, "", 250, false),
+      caption: "Swordfish: In 3 Zeilen (Z1, Z2, Z4) liegt die 7 nur auf 3 Spalten (S1–S3) → in Zeile 3 wird 7 dort rot gestrichen (Jellyfish: 4×4).",
+      legend: ["violet", "red"],
+    };
+  }
+
+  if (lessonId === "xy_wing") {
+    const cells = [
+      [0, 0, { kind: "step", notes: [2, 7], hl: [2, 7] }],
+      [0, 1, { kind: "given", val: 5 }],
+      [0, 2, { kind: "pair", notes: [2, 9], hl: [9] }],
+      [1, 0, { kind: "given", val: 1 }],
+      [1, 1, { kind: "given", val: 8 }],
+      [1, 2, { kind: "normal", notes: [3, 6] }],
+      [2, 0, { kind: "pair", notes: [7, 9], hl: [9] }],
+      [2, 1, { kind: "normal", notes: [4, 6] }],
+      [2, 2, { kind: "elim", notes: [4, 9], struck: [9] }],
+    ];
+    const extra = linkLine(0, 0, 0, 2) + linkLine(0, 0, 2, 0);
+    return {
+      svg: renderGridSvg(3, 3, cells, extra, 205),
+      caption: "Angelpunkt {2,7} (grün) sieht die Flügel {2,9} und {7,9} → einer der Flügel muss 9 sein → im gemeinsamen Schnittpunkt (rot) wird 9 gestrichen.",
+      legend: ["green", "violet", "red"],
+    };
+  }
+
+  if (lessonId === "xyz_wing") {
+    const cells = [
+      [0, 0, { kind: "step", notes: [2, 7, 9], hl: [9] }],
+      [0, 1, { kind: "elim", notes: [5, 9], struck: [9] }],
+      [0, 2, { kind: "given", val: 4 }],
+      [0, 3, { kind: "pair", notes: [2, 9], hl: [9] }],
+      [1, 0, { kind: "given", val: 1 }],
+      [1, 1, { kind: "pair", notes: [7, 9], hl: [9] }],
+      [1, 2, { kind: "given", val: 6 }],
+      [1, 3, { kind: "given", val: 8 }],
+      [2, 0, { kind: "given", val: 3 }],
+      [2, 1, { kind: "normal", notes: [5, 8] }],
+      [2, 2, { kind: "given", val: 2 }],
+      [2, 3, { kind: "normal", notes: [1, 7] }],
+    ];
+    const extra =
+      linkLine(0, 0, 0, 3, { blockDiv: true }) + linkLine(0, 0, 1, 1, { blockDiv: true });
+    return {
+      svg: renderGridSvg(3, 4, cells, extra, 275, true),
+      caption: "Angelpunkt {2,7,9} (grün) + Flügel {2,9} & {7,9} (violett): Das rote Feld sieht alle drei → die 9 wird dort rot gestrichen.",
+      legend: ["green", "violet", "red"],
+    };
+  }
+
+  if (lessonId === "w_wing") {
+    const cells = [
+      [0, 0, { kind: "pair", notes: [3, 8], hl: [8] }],
+      [0, 1, { kind: "given", val: 1 }],
+      [0, 2, { kind: "given", val: 6 }],
+      [0, 3, { kind: "elim", notes: [5, 8], struck: [8] }],
+      [1, 0, { kind: "step", notes: [3, 9], hl: [3] }],
+      [1, 1, { kind: "given", val: 2 }],
+      [1, 2, { kind: "given", val: 4 }],
+      [1, 3, { kind: "step", notes: [3, 7], hl: [3] }],
+      [2, 0, { kind: "elim", notes: [2, 8], struck: [8] }],
+      [2, 1, { kind: "given", val: 9 }],
+      [2, 2, { kind: "given", val: 5 }],
+      [2, 3, { kind: "pair", notes: [3, 8], hl: [8] }],
+    ];
+    const extra =
+      linkLine(1, 0, 1, 3, { color: "var(--step-border)" }) +
+      linkLine(0, 0, 1, 0, { dashed: true }) +
+      linkLine(2, 3, 1, 3, { dashed: true });
+    return {
+      svg: renderGridSvg(3, 4, cells, extra, 260, false),
+      caption: "Zwei {3,8}-Paare (violett) verbunden über den starken 3er-Link (grün) → mindestens ein Paar ist 8 → in beiden roten Feldern wird 8 gestrichen.",
+      legend: ["violet", "green", "red"],
+    };
+  }
+
+  if (lessonId === "unique_rect") {
+    const cells = [
+      [0, 0, { kind: "given", val: 1 }],
+      [0, 1, { kind: "pair", notes: [4, 9], hl: [4, 9] }],
+      [0, 2, { kind: "given", val: 7 }],
+      [0, 3, { kind: "pair", notes: [4, 9], hl: [4, 9] }],
+      [1, 0, { kind: "given", val: 3 }],
+      [1, 1, { kind: "given", val: 5 }],
+      [1, 2, { kind: "given", val: 8 }],
+      [1, 3, { kind: "given", val: 2 }],
+      [2, 0, { kind: "given", val: 2 }],
+      [2, 1, { kind: "pair", notes: [4, 9], hl: [4, 9] }],
+      [2, 2, { kind: "given", val: 6 }],
+      [2, 3, { kind: "elim", notes: [4, 6, 9], struck: [4, 9] }],
+    ];
+    return {
+      svg: renderGridSvg(3, 4, cells, "", 275, true),
+      caption: "4 Ecken in genau 2 Blöcken: 3 Ecken sind exakt {4, 9} → in der 4. Ecke (rot) werden 4 und 9 gestrichen (sonst 2 Lösungen!).",
+      legend: ["violet", "red"],
+    };
+  }
+
+  if (lessonId === "simple_coloring") {
+    const cells = [
+      [0, 0, { kind: "step", notes: [6], hl: [6] }],
+      [0, 1, { kind: "given", val: 1 }],
+      [0, 2, { kind: "pair", notes: [6], hl: [6] }],
+      [0, 3, { kind: "elim", notes: [2, 6], struck: [6] }],
+      [1, 0, { kind: "given", val: 8 }],
+      [1, 1, { kind: "given", val: 4 }],
+      [1, 2, { kind: "given", val: 3 }],
+      [1, 3, { kind: "given", val: 9 }],
+      [2, 0, { kind: "given", val: 5 }],
+      [2, 1, { kind: "given", val: 7 }],
+      [2, 2, { kind: "step", notes: [6], hl: [6] }],
+      [2, 3, { kind: "pair", notes: [6], hl: [6] }],
+    ];
+    const extra = linkLine(0, 0, 0, 2) + linkLine(0, 2, 2, 2) + linkLine(2, 2, 2, 3);
+    return {
+      svg: renderGridSvg(3, 4, cells, extra, 260, false),
+      caption: "Starke 6er-Paare abwechselnd Grün / Violett gefärbt → das rote Feld sieht Grün (Zeile 1) UND Violett (Spalte 4) → 6 wird gestrichen.",
+      legend: ["green", "violet", "red"],
+    };
+  }
+
+  if (lessonId === "skyscraper_kite") {
+    const cells = [
+      [0, 0, { kind: "pair", notes: [5], hl: [5] }],
+      [0, 1, { kind: "given", val: 2 }],
+      [0, 2, { kind: "pair", notes: [5], hl: [5] }],
+      [0, 3, { kind: "elim", notes: [4, 5], struck: [5] }],
+      [1, 0, { kind: "given", val: 9 }],
+      [1, 1, { kind: "given", val: 7 }],
+      [1, 2, { kind: "given", val: 1 }],
+      [1, 3, { kind: "given", val: 6 }],
+      [2, 0, { kind: "pair", notes: [5], hl: [5] }],
+      [2, 1, { kind: "given", val: 8 }],
+      [2, 2, { kind: "given", val: 3 }],
+      [2, 3, { kind: "pair", notes: [5], hl: [5] }],
+    ];
+    const extra =
+      linkLine(0, 0, 2, 0, { dashed: true }) + linkLine(0, 0, 0, 2) + linkLine(2, 0, 2, 3);
+    return {
+      svg: renderGridSvg(3, 4, cells, extra, 260, false),
+      caption: "Skyscraper: Beide 5er-Zeilen teilen sich Spalte 1 → eines der Dächer (Z1 S3 oder Z3 S4) ist 5 → im Schnittpunkt (rot) wird 5 gestrichen.",
+      legend: ["violet", "red"],
+    };
+  }
+
+  if (lessonId === "aic") {
+    const cells = [
+      [0, 0, { kind: "pair", notes: [4], hl: [4] }],
+      [0, 1, { kind: "given", val: 7 }],
+      [0, 2, { kind: "pair", notes: [4, 9], hl: [4] }],
+      [0, 3, { kind: "elim", notes: [4, 8], struck: [4] }],
+      [1, 0, { kind: "given", val: 2 }],
+      [1, 1, { kind: "given", val: 5 }],
+      [1, 2, { kind: "given", val: 1 }],
+      [1, 3, { kind: "given", val: 3 }],
+      [2, 0, { kind: "given", val: 6 }],
+      [2, 1, { kind: "given", val: 9 }],
+      [2, 2, { kind: "pair", notes: [4, 2], hl: [4] }],
+      [2, 3, { kind: "pair", notes: [4], hl: [4] }],
+    ];
+    const extra =
+      linkLine(0, 0, 0, 2) + linkLine(0, 2, 2, 2, { dashed: true }) + linkLine(2, 2, 2, 3);
+    return {
+      svg: renderGridSvg(3, 4, cells, extra, 260, false),
+      caption: "AIC: Stark (durchgezogen) – Schwach (gestrichelt) – Stark → Start oder Ende ist sicher 4 → im gemeinsamen Schnittpunkt (rot) wird 4 gestrichen.",
+      legend: ["violet", "red"],
+    };
+  }
+
+  if (lessonId === "forcing_chain") {
+    const cells = [
+      [0, 0, { kind: "pair", notes: [2, 8], hl: [2, 8] }],
+      [0, 1, { kind: "given", val: 4 }],
+      [0, 2, { kind: "normal", notes: [2, 5] }],
+      [1, 0, { kind: "given", val: 9 }],
+      [1, 1, { kind: "given", val: 7 }],
+      [1, 2, { kind: "given", val: 3 }],
+      [2, 0, { kind: "normal", notes: [5, 8] }],
+      [2, 1, { kind: "given", val: 1 }],
+      [2, 2, { kind: "step", notes: [5], hl: [5] }],
+    ];
+    const extra =
+      linkLine(0, 0, 0, 2) +
+      linkLine(0, 2, 2, 2, { color: "var(--step-border)" }) +
+      linkLine(0, 0, 2, 0) +
+      linkLine(2, 0, 2, 2, { color: "var(--step-border)" });
+    return {
+      svg: renderGridSvg(3, 3, cells, extra, 205),
+      caption: "Start {2,8} (violett): Sowohl der 2er-Zweig (oben) als auch der 8er-Zweig (links) erzwingen unten rechts die 5 (grün)!",
+      legend: ["violet", "green"],
     };
   }
 

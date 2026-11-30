@@ -1,4 +1,21 @@
-// Sudoku 3 Web-App – Logik-Generator, Eindeutigkeitsprüfer, 6 Logik-Techniken & Sudoku-Schule
+// Sudoku 3 Web-App – Logik-Generator, Eindeutigkeitsprüfer, 18 Logik-Techniken & Sudoku-Schule
+
+import {
+  STRATEGY_SEEDS,
+  permutePuzzleString,
+  stepAIC,
+  stepForcingChain,
+  stepHiddenTripleQuad,
+  stepNakedTripleQuad,
+  stepSimpleColoring,
+  stepSkyscraperKite,
+  stepSwordfishJellyfish,
+  stepUniqueRectangle,
+  stepWWing,
+  stepXYWing,
+  stepXYZWing,
+  stepXWing,
+} from "./strategies.js";
 
 export const DIFFICULTY_NAMES = ["Easy", "Medium", "Hard", "Very Hard"];
 const ALL_MASK = 0x1ff;
@@ -828,6 +845,18 @@ export function findStepOfKind(grid, kind, targetSolution = null, excludedMasks 
     boxline: stepBoxLine,
     naked_pair: stepNakedPair,
     hidden_pair: stepHiddenPair,
+    naked_triple_quad: stepNakedTripleQuad,
+    hidden_triple_quad: stepHiddenTripleQuad,
+    x_wing: stepXWing,
+    swordfish_jellyfish: stepSwordfishJellyfish,
+    xy_wing: stepXYWing,
+    xyz_wing: stepXYZWing,
+    w_wing: stepWWing,
+    unique_rect: stepUniqueRectangle,
+    simple_coloring: stepSimpleColoring,
+    skyscraper_kite: stepSkyscraperKite,
+    aic: stepAIC,
+    forcing_chain: stepForcingChain,
   };
   if (map[kind]) return map[kind](grid, masks);
   return findNextStep(grid, targetSolution, excludedMasks);
@@ -837,7 +866,27 @@ export function findNextStep(grid, targetSolution = null, excludedMasks = null) 
   if (findConflicts(grid).size > 0 || grid.every((v) => v !== 0)) return null;
   const masks = effectiveMasks(grid, excludedMasks);
   if (!masks) return null;
-  for (const fn of [stepNakedSingle, stepHiddenSingle, stepPointing, stepBoxLine, stepNakedPair, stepHiddenPair]) {
+  const chain = [
+    stepNakedSingle,
+    stepHiddenSingle,
+    stepPointing,
+    stepBoxLine,
+    stepNakedPair,
+    stepHiddenPair,
+    stepNakedTripleQuad,
+    stepHiddenTripleQuad,
+    stepXWing,
+    stepSkyscraperKite,
+    stepSimpleColoring,
+    stepXYWing,
+    stepXYZWing,
+    stepWWing,
+    stepUniqueRectangle,
+    stepSwordfishJellyfish,
+    stepAIC,
+    stepForcingChain,
+  ];
+  for (const fn of chain) {
     const st = fn(grid, masks);
     if (st) return st;
   }
@@ -900,12 +949,120 @@ export const SCHOOL_LESSONS = [
     isElimination: true,
   },
   {
+    id: "naked_triple_quad",
+    shortName: "Naked Triple/Quad",
+    title: "7. Naked Triple & Quad (Nacktes 3er/4er)",
+    taskPrompt: "Finde 3 (oder 4) Felder einer Einheit mit zusammen genau 3 (oder 4) Kandidaten.",
+    ruleText:
+      "Teilen sich 3 Felder (Tripel) bzw. 4 Felder (Quadrupel) in derselben Zeile, Spalte oder Box insgesamt genau 3 bzw. 4 verschiedene Kandidaten, müssen diese Ziffern dort sitzen → in allen anderen Feldern derselben Einheit werden sie rot gestrichen.",
+    isElimination: true,
+  },
+  {
+    id: "hidden_triple_quad",
+    shortName: "Hidden Triple/Quad",
+    title: "8. Hidden Triple & Quad (Verstecktes 3er/4er)",
+    taskPrompt: "Finde 3 (oder 4) Ziffern, die in einer Einheit nur in denselben 3 (oder 4) Feldern vorkommen.",
+    ruleText:
+      "Passen 3 (oder 4) bestimmte Ziffern in einer Einheit ausschließlich in dieselben 3 (oder 4) Felder, gehören genau diese Ziffern dorthin → alle übrigen Kandidaten in diesen Feldern dürfen rot gestrichen werden.",
+    isElimination: true,
+  },
+  {
+    id: "x_wing",
+    shortName: "X-Wing",
+    title: "9. X-Wing (2×2-Fisch)",
+    taskPrompt: "Finde eine Ziffer, die in zwei Zeilen auf denselben zwei Spalten sitzt (oder umgekehrt).",
+    ruleText:
+      "Kommt eine Ziffer in zwei Zeilen ausschließlich in denselben zwei Spalten vor, bilden diese 4 Felder ein Rechteck (X-Wing). Die Ziffer muss dort auf den Diagonalen sitzen → in allen anderen Zeilen dieser beiden Spalten wird sie rot gestrichen (gilt analog für 2 Spalten → Zeilen).",
+    isElimination: true,
+  },
+  {
+    id: "swordfish_jellyfish",
+    shortName: "Sword-/Jellyfish",
+    title: "10. Swordfish & Jellyfish (3×3 / 4×4-Fisch)",
+    taskPrompt: "Finde 3 (Swordfish) oder 4 (Jellyfish) Zeilen, deren Kandidaten auf genau 3 bzw. 4 Spalten liegen.",
+    ruleText:
+      "Die Verallgemeinerung des X-Wing: Liegt eine Ziffer in 3 Zeilen (Swordfish) bzw. 4 Zeilen (Jellyfish) ausschließlich in zusammen 3 bzw. 4 Spalten, sind diese Spalten für die Ziffer reserviert → außerhalb dieser Zeilen darf sie dort rot gestrichen werden.",
+    isElimination: true,
+  },
+  {
+    id: "xy_wing",
+    shortName: "XY-Wing",
+    title: "11. XY-Wing (Y-Wing)",
+    taskPrompt: "Finde ein Angelpunkt-Feld {A,B} mit zwei Flügeln {A,C} und {B,C} → streiche C.",
+    ruleText:
+      "Ein Angelpunkt {A, B} sieht zwei 2-Kandidaten-Flügel {A, C} und {B, C}. Egal ob der Angelpunkt A oder B ist – einer der beiden Flügel muss C sein! Daher darf C in jedem Feld gestrichen werden, das beide Flügel sieht.",
+    isElimination: true,
+  },
+  {
+    id: "xyz_wing",
+    shortName: "XYZ-Wing",
+    title: "12. XYZ-Wing",
+    taskPrompt: "Finde einen 3-Kandidaten-Angelpunkt {A,B,C} mit Flügeln {A,C} & {B,C} → streiche C.",
+    ruleText:
+      "Wie der XY-Wing, aber der Angelpunkt enthält alle drei Kandidaten {A, B, C}. Mindestens eines der drei Felder (Angelpunkt oder einer der beiden Flügel) muss C sein → jedes Feld, das alle drei sieht, verliert Kandidat C.",
+    isElimination: true,
+  },
+  {
+    id: "w_wing",
+    shortName: "W-Wing",
+    title: "13. W-Wing",
+    taskPrompt: "Finde zwei gleiche Paare {A,B}, verbunden über einen starken Link für A → streiche B.",
+    ruleText:
+      "Zwei Felder mit exakt denselben zwei Kandidaten {A, B} sind über einen starken Link (einziges Paar) der Ziffer A verbunden. Deshalb können nicht beide Felder A sein – mindestens eines muss B sein → jedes Feld, das beide {A,B}-Felder sieht, verliert B.",
+    isElimination: true,
+  },
+  {
+    id: "unique_rect",
+    shortName: "Unique Rectangle",
+    title: "14. Unique Rectangle (Eindeutiges Rechteck)",
+    taskPrompt: "Vermeide das tödliche 4-Ecken-Rechteck {A,B} in genau zwei 3×3-Blöcken.",
+    ruleText:
+      "Da jedes gültige Sudoku nur eine einzige Lösung hat, dürfen 4 Eckfelder in genau zwei Blöcken niemals nur das austauschbare Paar {A, B} bilden. Enthält eine 4. Ecke noch weitere Kandidaten (Typ 1), müssen A und B dort gestrichen werden (Typ 2/4 nutzen Zusatzkandidaten oder gebundene Ziffern im Dach).",
+    isElimination: true,
+  },
+  {
+    id: "simple_coloring",
+    shortName: "Simple Coloring",
+    title: "15. Simple Coloring (Einfaches Färben)",
+    taskPrompt: "Färbe starke Paare einer Ziffer abwechselnd in 2 Farben (Farbfalle oder Widerspruch).",
+    ruleText:
+      "Verbindet man alle 2er-Paare (starke Links) einer Ziffer abwechselnd in zwei Farben, gilt: (1) Sieht ein ungefärbtes Feld beide Farben, ist die Ziffer dort unmöglich (Farbfalle). (2) Sehen sich zwei gleichfarbige Felder, ist diese gesamte Farbe falsch (Widerspruch).",
+    isElimination: true,
+  },
+  {
+    id: "skyscraper_kite",
+    shortName: "Skyscraper / Kite",
+    title: "16. Skyscraper & 2-String Kite",
+    taskPrompt: "Finde zwei starke Paare derselben Ziffer (Skyscraper oder 2-String Kite) → streiche im Schnittpunkt.",
+    ruleText:
+      "Beim Skyscraper teilen sich zwei Zeilen-Paare (oder Spalten-Paare) eine Basis-Linie; beim 2-String Kite treffen sich ein Zeilen- und ein Spalten-Paar in einem 3×3-Block. Mindestens eines der beiden freien Enden muss die Ziffer sein → gemeinsame Nachbarn beider Enden verlieren sie.",
+    isElimination: true,
+  },
+  {
+    id: "aic",
+    shortName: "AIC (Ketten)",
+    title: "17. AIC (Alternating Inference Chains)",
+    taskPrompt: "Nutze abwechselnde starke und schwache Links zwischen Kandidaten (Start & Ende stark).",
+    ruleText:
+      "Eine AIC verbindet Kandidaten abwechselnd über starke Links (genau 2 Möglichkeiten) und schwache Links (dürfen nicht beide wahr sein) – Beginn und Ende sind stark. Mindestens einer der beiden Endknoten muss wahr sein → gemeinsame Konfliktkandidaten beider Enden werden rot gestrichen.",
+    isElimination: true,
+  },
+  {
+    id: "forcing_chain",
+    shortName: "Forcing Chain",
+    title: "18. Forcing Chains (Erzwingungsketten)",
+    taskPrompt: "Prüfe alle Kandidaten-Zweige eines Feldes: gemeinsames Ergebnis oder Widerspruch gewinnt.",
+    ruleText:
+      "Geht man für jeden Kandidaten eines 2- oder 3-Kandidaten-Feldes die logischen Folgen durch, gilt: Führt ein Zweig zum Widerspruch, ist dieser Kandidat falsch. Erzwingen alle Zweige dieselbe Zahl oder dieselbe Streichung, ist dieses Ergebnis garantiert wahr.",
+    isElimination: true,
+  },
+  {
     id: "mixed",
     shortName: "Gemischt",
-    title: "7. Freies Training (alle Techniken)",
-    taskPrompt: "Löse Schritt für Schritt – nutze bei Bedarf den 3-Stufen-Tipp.",
+    title: "19. Freies Training (alle Techniken)",
+    taskPrompt: "Löse Schritt für Schritt – „Nächster Schritt“ nutzt alle 18 Logik-Strategien.",
     ruleText:
-      "Trainiere an einem kompletten, eindeutig lösbaren Sudoku ohne Zeitdruck und ohne 5-Leben-Verlust. Nutze den ✎ Stift zum roten Streichen von Kandidaten und „Tipp (1/3)“ für schrittweise Hilfe.",
+      "Trainiere an einem kompletten, eindeutig lösbaren Sudoku ohne Zeitdruck und ohne 5-Leben-Verlust. Nutze den ✎ Stift zum roten Streichen von Kandidaten und „Nächster Schritt“ für logische Erklärungen.",
     isElimination: false,
   },
 ];
@@ -914,6 +1071,30 @@ export function generateSchoolExercise(lessonId, difficulty = -1, seed = null) {
   const rng = createRng(seed);
   const nextSeed = () => Math.floor(rng() * 0x3fffffff);
   const explicit = difficulty != null && difficulty >= 0 && difficulty <= 3;
+
+  // Für alle 12 fortgeschrittenen Strategien: erst ggf. leichtes Live-Matching, dann sofort permuted Master-Seed!
+  if (STRATEGY_SEEDS[lessonId]) {
+    if (explicit && difficulty <= 1 && ["naked_triple_quad", "hidden_triple_quad"].includes(lessonId)) {
+      for (let i = 0; i < 12; i++) {
+        const { puzzle, solution } = generatePuzzle(difficulty, nextSeed());
+        const st = findStepOfKind(puzzle, lessonId, solution);
+        if (st) return { lessonId, puzzle, solution, targetStep: st };
+      }
+    }
+    const bucket = STRATEGY_SEEDS[lessonId];
+    const pool =
+      explicit && difficulty === 3
+        ? bucket.veryHard
+        : explicit && difficulty === 2
+        ? bucket.hard
+        : [...bucket.hard, ...bucket.veryHard];
+    const chosenStr = pool[Math.floor(rng() * pool.length)];
+    const puzzle = permutePuzzleString(chosenStr, rng);
+    const solved = solveGrid(puzzle, 1);
+    const solution = solved.solution || puzzle.slice();
+    const st = findStepOfKind(puzzle, lessonId, solution) || findNextStep(puzzle, solution);
+    return { lessonId, puzzle, solution, targetStep: st };
+  }
 
   if (lessonId === "mixed") {
     const diff = explicit ? difficulty : [1, 2, 3][Math.floor(rng() * 3)];
