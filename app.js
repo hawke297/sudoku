@@ -92,6 +92,7 @@ const dom = {
 
   controlsSchool: $("controls-school"),
   selLesson: $("sel-lesson"),
+  selSchoolDifficulty: $("sel-school-difficulty"),
   btnSchoolNew: $("btn-school-new"),
   btnSchoolHint: $("btn-school-hint"),
   btnSchoolRule: $("btn-school-rule"),
@@ -190,6 +191,7 @@ const state = {
   // Sudoku-Schule
   school: {
     lessonId: "naked_single",
+    difficultyPref: -1, // -1 = Auto, 0..3 = Easy..Very Hard
     givens: empty81(),
     grid: empty81(),
     solution: empty81(),
@@ -634,6 +636,7 @@ function renderStatusAndControls() {
     dom.btnSolverNotes.innerHTML = state.solver.notesOn ? "Notizen:<br />Auto" : "Notizen:<br />Aus";
   } else if (state.mode === "school") {
     dom.selLesson.value = state.school.lessonId;
+    dom.selSchoolDifficulty.value = String(state.school.difficultyPref);
     const diffPart = state.school.difficultyLabel ? ` · ${state.school.difficultyLabel}` : "";
     dom.lblSchoolLeft.textContent = `Schule${diffPart} · Gelöst: ${state.school.solvedCount}`;
     dom.lblSchoolRight.textContent = state.school.statusText;
@@ -1347,8 +1350,10 @@ function updateSchoolDifficulty() {
 
 function generateNewSchoolExercise(lessonId) {
   const lesson = SCHOOL_LESSONS.find((l) => l.id === lessonId) || SCHOOL_LESSONS[0];
-  showBusy(`Erstelle Übung: ${lesson.shortName}…`, () => {
-    const ex = generateSchoolExercise(lesson.id);
+  const diffPref = state.school.difficultyPref;
+  const diffTxt = diffPref >= 0 ? ` (${DIFFICULTY_NAMES[diffPref]})` : "";
+  showBusy(`Erstelle Übung: ${lesson.shortName}${diffTxt}…`, () => {
+    const ex = generateSchoolExercise(lesson.id, diffPref);
     const sc = state.school;
     sc.lessonId = lesson.id;
     sc.givens = ex.puzzle.slice();
@@ -2968,13 +2973,256 @@ function openPrintModal() {
 }
 
 // ======================================================================
-// MODAL 6: REGEL ERKLÄREN (Sudoku-Schule)
+// MODAL 6: REGEL ERKLÄREN (Sudoku-Schule – mit anschaulichen Beispiel-Bildchen)
 // ======================================================================
+function buildRuleDiagram(lessonId) {
+  const cellSize = 54;
+  const gap = 4;
+  const blockGap = 12;
+
+  const cellXY = (r, c) => {
+    const bx = Math.floor(c / 3) * blockGap;
+    const by = Math.floor(r / 3) * blockGap;
+    return [8 + c * (cellSize + gap) + bx, 8 + r * (cellSize + gap) + by];
+  };
+
+  const renderCell = (r, c, spec) => {
+    const [x, y] = cellXY(r, c);
+    const kind = spec.kind || "normal"; // given | normal | step | pair | elim
+    const bgMap = {
+      given: "var(--given-bg)",
+      normal: "var(--normal-bg)",
+      step: "var(--step-bg)",
+      pair: "var(--pair-bg)",
+      elim: "var(--elim-bg)",
+    };
+    const strokeMap = {
+      given: "none",
+      normal: "none",
+      step: "var(--step-border)",
+      pair: "var(--pair-border)",
+      elim: "var(--elim-border)",
+    };
+    const sw = strokeMap[kind] === "none" ? 0 : 2.2;
+    let out = `<rect x="${x}" y="${y}" width="${cellSize}" height="${cellSize}" rx="8" fill="${bgMap[kind]}" stroke="${strokeMap[kind]}" stroke-width="${sw}" />`;
+
+    if (spec.val) {
+      const fg = kind === "step" ? "var(--step-fg)" : "var(--given-fg)";
+      out += `<text x="${x + cellSize / 2}" y="${y + cellSize / 2 + 9}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="24" font-weight="800" fill="${fg}">${spec.val}</text>`;
+    } else if (spec.notes) {
+      const hl = new Set(spec.hl || []);
+      const struck = new Set(spec.struck || []);
+      const sub = cellSize / 3;
+      for (const d of spec.notes) {
+        const nr = Math.floor((d - 1) / 3);
+        const nc = (d - 1) % 3;
+        const cx = x + nc * sub + sub / 2;
+        const cy = y + nr * sub + sub / 2;
+        if (struck.has(d)) {
+          out += `<text x="${cx}" y="${cy + 4.5}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="800" fill="var(--elim-fg)">${d}</text>`;
+          out += `<line x1="${cx - 6}" y1="${cy + 5.5}" x2="${cx + 6}" y2="${cy - 5.5}" stroke="var(--elim-fg)" stroke-width="2" stroke-linecap="round" />`;
+        } else if (hl.has(d)) {
+          const fillCol = kind === "step" ? "var(--step-fg)" : "var(--pair-border)";
+          const ringCol = kind === "step" ? "var(--step-border)" : "var(--pair-border)";
+          out += `<circle cx="${cx}" cy="${cy}" r="8" fill="none" stroke="${ringCol}" stroke-width="1.6" />`;
+          out += `<text x="${cx}" y="${cy + 4.5}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13.5" font-weight="900" fill="${fillCol}">${d}</text>`;
+        } else {
+          out += `<text x="${cx}" y="${cy + 4.5}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="var(--note-auto-fg)">${d}</text>`;
+        }
+      }
+    }
+    return out;
+  };
+
+  const renderGridSvg = (rows, cols, cells, extraSvg = "", maxW = 240) => {
+    const [lastX, lastY] = cellXY(rows - 1, cols - 1);
+    const w = lastX + cellSize + 8;
+    const h = lastY + cellSize + 8;
+    let body = "";
+    if (cols > 3) {
+      const divX = cellXY(0, 2)[0] + cellSize + (gap + blockGap) / 2;
+      body += `<line x1="${divX}" y1="4" x2="${divX}" y2="${h - 4}" stroke="var(--muted-fg)" stroke-width="2" stroke-dasharray="4 3" opacity="0.7" />`;
+    }
+    for (const [r, c, spec] of cells) body += renderCell(r, c, spec);
+    body += extraSvg;
+    return `<svg class="rule-diagram-svg" style="max-width:${maxW}px" viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
+  };
+
+  if (lessonId === "naked_single") {
+    const cells = [
+      [0, 0, { kind: "given", val: 1 }],
+      [0, 1, { kind: "given", val: 8 }],
+      [0, 2, { kind: "given", val: 3 }],
+      [1, 0, { kind: "given", val: 4 }],
+      [1, 1, { kind: "step", notes: [5], hl: [5] }],
+      [1, 2, { kind: "given", val: 6 }],
+      [2, 0, { kind: "given", val: 7 }],
+      [2, 1, { kind: "given", val: 2 }],
+      [2, 2, { kind: "given", val: 9 }],
+    ];
+    return {
+      svg: renderGridSvg(3, 3, cells, "", 200),
+      caption: "Im Block fehlen nur noch die 5 → im grünen Feld bleibt die 5 als einziger Kandidat übrig.",
+      legend: ["green"],
+    };
+  }
+
+  if (lessonId === "hidden_single") {
+    const cells = [
+      [0, 0, { kind: "given", val: 1 }],
+      [0, 1, { kind: "given", val: 3 }],
+      [0, 2, { kind: "normal", notes: [2, 4] }],
+      [1, 0, { kind: "given", val: 5 }],
+      [1, 1, { kind: "step", notes: [2, 4, 7], hl: [7] }],
+      [1, 2, { kind: "given", val: 6 }],
+      [2, 0, { kind: "normal", notes: [2, 4, 8] }],
+      [2, 1, { kind: "given", val: 9 }],
+      [2, 2, { kind: "normal", notes: [2, 8] }],
+    ];
+    return {
+      svg: renderGridSvg(3, 3, cells, "", 200),
+      caption: "Das grüne Feld hat 3 Kandidaten (2, 4, 7) – aber die eingekreiste 7 passt sonst nirgends im Block!",
+      legend: ["green"],
+    };
+  }
+
+  if (lessonId === "pointing") {
+    const cells = [
+      // Block 1 (links): 4 nur in Zeile 1
+      [0, 0, { kind: "pair", notes: [4, 9], hl: [4] }],
+      [0, 1, { kind: "given", val: 1 }],
+      [0, 2, { kind: "pair", notes: [4, 7], hl: [4] }],
+      [1, 0, { kind: "given", val: 2 }],
+      [1, 1, { kind: "given", val: 8 }],
+      [1, 2, { kind: "given", val: 3 }],
+      [2, 0, { kind: "given", val: 6 }],
+      [2, 1, { kind: "normal", notes: [7, 9] }],
+      [2, 2, { kind: "given", val: 5 }],
+      // Block 2 (rechts): 4 in Zeile 1 rot gestrichen
+      [0, 3, { kind: "elim", notes: [2, 4, 8], struck: [4] }],
+      [0, 4, { kind: "given", val: 5 }],
+      [0, 5, { kind: "elim", notes: [4, 6], struck: [4] }],
+      [1, 3, { kind: "given", val: 9 }],
+      [1, 4, { kind: "normal", notes: [4, 6] }],
+      [1, 5, { kind: "given", val: 7 }],
+      [2, 3, { kind: "given", val: 3 }],
+      [2, 4, { kind: "normal", notes: [2, 4, 8] }],
+      [2, 5, { kind: "given", val: 1 }],
+    ];
+    const [x1, y1] = cellXY(0, 2);
+    const [x2] = cellXY(0, 3);
+    const arrowY = y1 + cellSize / 2;
+    const extra = `<defs><marker id="arr-p" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto"><polygon points="0 0, 7 3.5, 0 7" fill="var(--pair-border)" /></marker></defs>
+      <line x1="${x1 + cellSize - 2}" y1="${arrowY}" x2="${x2 + 2}" y2="${arrowY}" stroke="var(--pair-border)" stroke-width="2.6" marker-end="url(#arr-p)" />`;
+    return {
+      svg: renderGridSvg(3, 6, cells, extra, 390),
+      caption: "Im linken Block liegt die 4 nur in Zeile 1 (violett) → rechts in Zeile 1 wird die 4 rot gestrichen.",
+      legend: ["violet", "red"],
+    };
+  }
+
+  if (lessonId === "boxline") {
+    const cells = [
+      // Block 1 (links): 6 in Zeile 1 (violett) -> streicht 6 in Zeilen 2 & 3 desselben Blocks
+      [0, 0, { kind: "pair", notes: [6, 9], hl: [6] }],
+      [0, 1, { kind: "pair", notes: [2, 6], hl: [6] }],
+      [0, 2, { kind: "given", val: 4 }],
+      [1, 0, { kind: "given", val: 7 }],
+      [1, 1, { kind: "elim", notes: [2, 6, 9], struck: [6] }],
+      [1, 2, { kind: "given", val: 5 }],
+      [2, 0, { kind: "elim", notes: [6, 8], struck: [6] }],
+      [2, 1, { kind: "given", val: 3 }],
+      [2, 2, { kind: "given", val: 1 }],
+      // Block 2 (rechts): Zeile 1 komplett voll (keine 6 außerhalb Block 1)
+      [0, 3, { kind: "given", val: 1 }],
+      [0, 4, { kind: "given", val: 8 }],
+      [0, 5, { kind: "given", val: 3 }],
+      [1, 3, { kind: "given", val: 2 }],
+      [1, 4, { kind: "given", val: 9 }],
+      [1, 5, { kind: "normal", notes: [5, 7] }],
+      [2, 3, { kind: "given", val: 5 }],
+      [2, 4, { kind: "given", val: 4 }],
+      [2, 5, { kind: "given", val: 7 }],
+    ];
+    const [bx, by] = cellXY(0, 1);
+    const [, by2] = cellXY(1, 1);
+    const extra = `<defs><marker id="arr-b" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto"><polygon points="0 0, 7 3.5, 0 7" fill="var(--pair-border)" /></marker></defs>
+      <line x1="${bx + cellSize / 2}" y1="${by + cellSize - 2}" x2="${bx + cellSize / 2}" y2="${by2 + 4}" stroke="var(--pair-border)" stroke-width="2.6" marker-end="url(#arr-b)" />`;
+    return {
+      svg: renderGridSvg(3, 6, cells, extra, 390),
+      caption: "In ganz Zeile 1 passt die 6 nur in den linken Block (violett) → in den übrigen Zeilen dieses Blocks wird 6 rot gestrichen.",
+      legend: ["violet", "red"],
+    };
+  }
+
+  if (lessonId === "naked_pair") {
+    const cells = [
+      [0, 0, { kind: "pair", notes: [2, 7], hl: [2, 7] }],
+      [0, 1, { kind: "given", val: 4 }],
+      [0, 2, { kind: "pair", notes: [2, 7], hl: [2, 7] }],
+      [1, 0, { kind: "given", val: 1 }],
+      [1, 1, { kind: "elim", notes: [2, 5, 7], struck: [2, 7] }],
+      [1, 2, { kind: "given", val: 8 }],
+      [2, 0, { kind: "given", val: 6 }],
+      [2, 1, { kind: "given", val: 9 }],
+      [2, 2, { kind: "elim", notes: [3, 7], struck: [7] }],
+    ];
+    return {
+      svg: renderGridSvg(3, 3, cells, "", 200),
+      caption: "Die zwei violetten Felder haben exakt nur {2, 7} → in allen anderen Feldern der Einheit werden 2 und 7 rot gestrichen.",
+      legend: ["violet", "red"],
+    };
+  }
+
+  if (lessonId === "hidden_pair") {
+    const cells = [
+      [0, 0, { kind: "pair", notes: [1, 3, 6, 8], hl: [3, 8], struck: [1, 6] }],
+      [0, 1, { kind: "given", val: 4 }],
+      [0, 2, { kind: "normal", notes: [1, 5, 6] }],
+      [1, 0, { kind: "given", val: 2 }],
+      [1, 1, { kind: "pair", notes: [3, 5, 8, 9], hl: [3, 8], struck: [5, 9] }],
+      [1, 2, { kind: "given", val: 7 }],
+      [2, 0, { kind: "normal", notes: [1, 6, 9] }],
+      [2, 1, { kind: "normal", notes: [5, 9] }],
+      [2, 2, { kind: "normal", notes: [1, 5, 6] }],
+    ];
+    return {
+      svg: renderGridSvg(3, 3, cells, "", 200),
+      caption: "3 und 8 passen im ganzen Block nur in die zwei violetten Felder → alle übrigen Kandidaten dort (1, 5, 6, 9) rot streichen.",
+      legend: ["violet", "red"],
+    };
+  }
+
+  // mixed: 3-Felder-Farblegende
+  const cells = [
+    [0, 0, { kind: "step", notes: [5], hl: [5] }],
+    [0, 1, { kind: "pair", notes: [2, 7], hl: [2, 7] }],
+    [0, 2, { kind: "elim", notes: [2, 5, 7], struck: [2, 7] }],
+  ];
+  return {
+    svg: renderGridSvg(1, 3, cells, "", 210),
+    caption: "Grün: Zahl direkt setzen · Violett: Schlüssel-Muster (Paar / Block) · Rot: Kandidaten mit ✎ Stift streichen.",
+    legend: ["green", "violet", "red"],
+  };
+}
+
 function openSchoolRuleModal() {
   const lesson = SCHOOL_LESSONS.find((l) => l.id === state.school.lessonId) || SCHOOL_LESSONS[0];
+  const diag = buildRuleDiagram(lesson.id);
+  const legendMap = {
+    green: `<span class="rule-legend-item"><span class="rule-dot green"></span>Zahl setzen</span>`,
+    violet: `<span class="rule-legend-item"><span class="rule-dot violet"></span>Schlüssel-Felder</span>`,
+    red: `<span class="rule-legend-item"><span class="rule-dot red"></span>Rot streichen</span>`,
+  };
+
   openModal(
     `📘 ${lesson.title}`,
     (body) => {
+      const box = document.createElement("div");
+      box.className = "rule-diagram-box";
+      box.innerHTML = `${diag.svg}<div class="rule-diagram-caption">${escapeHtml(diag.caption)}</div><div class="rule-legend">${diag.legend.map((k) => legendMap[k]).join("")}</div>`;
+      body.appendChild(box);
+
       const p1 = document.createElement("p");
       p1.style.margin = "0";
       p1.style.lineHeight = "1.5";
@@ -2983,11 +3231,11 @@ function openSchoolRuleModal() {
 
       const p2 = document.createElement("p");
       p2.style.margin = "0";
-      p2.style.fontSize = "0.86rem";
+      p2.style.fontSize = "0.85rem";
       p2.style.color = "var(--muted-fg)";
       p2.textContent = lesson.isElimination
-        ? "Tipp zur Bedienung: Mit aktivem „✎ Stift“ (oder Rechtsklick / Shift+Ziffer) streichst du Kandidaten rot durch."
-        : "Tipp zur Bedienung: Feld anklicken und die passende Ziffer eingeben – „Tipp (1/3)“ hilft schrittweise.";
+        ? "Bedienung: Mit aktivem „✎ Stift“ (oder Rechtsklick / Shift+Ziffer) streichst du Kandidaten rot durch."
+        : "Bedienung: Feld anklicken und die passende Ziffer eingeben – „Tipp (1/3)“ hilft schrittweise.";
       body.appendChild(p2);
     },
     (footer) => {
@@ -3069,6 +3317,12 @@ function bindEvents() {
 
   // Schule-Steuerung
   dom.selLesson.addEventListener("change", () => onSchoolLessonChanged(dom.selLesson.value));
+  dom.selSchoolDifficulty.addEventListener("change", () => {
+    state.school.difficultyPref = Number(dom.selSchoolDifficulty.value);
+    const lbl =
+      state.school.difficultyPref >= 0 ? DIFFICULTY_NAMES[state.school.difficultyPref] : "Auto";
+    setHint(`Schwierigkeit „${lbl}“ gewählt – klicke auf „Neue Übung“ für ein neues Rätsel.`);
+  });
   dom.btnSchoolNew.addEventListener("click", () => generateNewSchoolExercise(dom.selLesson.value));
   dom.btnSchoolHint.addEventListener("click", schoolNextHint);
   dom.btnSchoolRule.addEventListener("click", openSchoolRuleModal);

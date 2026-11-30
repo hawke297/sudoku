@@ -395,8 +395,8 @@ export function generatePuzzle(difficulty, seed = null) {
     return bestPair;
   }
 
-  const targetGivens = [40, 32, 26][difficulty] ?? 32;
-  const maxAttempts = difficulty === 2 ? 8 : 4;
+  const targetGivens = [40, 32, 28][difficulty] ?? 32;
+  const maxAttempts = difficulty === 2 ? 12 : 4;
   let bestPair = null;
   let bestGivens = 81;
 
@@ -421,17 +421,19 @@ export function generatePuzzle(difficulty, seed = null) {
     }
 
     const notSingles = difficulty === 2 ? !solveByLogic(puzzle, true).solved : false;
+    const isExactHard = notSingles && logicStuckEmpties(puzzle) < 44 && givens >= 25;
+    const rank = difficulty === 2 ? (isExactHard ? 2 : notSingles ? 1 : 0) : 0;
     if (
       !bestPair ||
-      (difficulty === 2 && notSingles && !bestPair.notSingles) ||
-      ((difficulty !== 2 || notSingles === bestPair.notSingles) && givens < bestGivens)
+      rank > bestPair.rank ||
+      (rank === bestPair.rank && givens < bestGivens)
     ) {
       bestGivens = givens;
-      bestPair = { puzzle, solution, notSingles };
+      bestPair = { puzzle, solution, rank };
     }
 
     if (difficulty === 2) {
-      if (notSingles && givens <= targetGivens + 3) {
+      if (isExactHard && givens <= targetGivens + 3) {
         return { puzzle, solution };
       }
     } else if (difficulty === 1) {
@@ -473,7 +475,7 @@ export function analyzePuzzle(puzzle) {
       difficultyIndex = 1;
     } else {
       const stuck = logicStuckEmpties(puzzle);
-      if (stuck >= 28 || givenCount < 23) {
+      if (stuck >= 44 || givenCount <= 24) {
         difficultyLabel = "Very Hard";
         difficultyIndex = 3;
       } else {
@@ -908,59 +910,114 @@ export const SCHOOL_LESSONS = [
   },
 ];
 
-export function generateSchoolExercise(lessonId, seed = null) {
+export function generateSchoolExercise(lessonId, difficulty = -1, seed = null) {
   const rng = createRng(seed);
   const nextSeed = () => Math.floor(rng() * 0x3fffffff);
+  const explicit = difficulty != null && difficulty >= 0 && difficulty <= 3;
+
+  if (lessonId === "mixed") {
+    const diff = explicit ? difficulty : [1, 2, 3][Math.floor(rng() * 3)];
+    const { puzzle, solution } = generatePuzzle(diff, nextSeed());
+    const st = findNextStep(puzzle, solution);
+    return { lessonId, puzzle, solution, targetStep: st };
+  }
 
   if (lessonId === "naked_single") {
-    for (let i = 0; i < 10; i++) {
-      const { puzzle, solution } = generatePuzzle(0, nextSeed());
+    const diff = explicit ? difficulty : 0;
+    let fallback = null;
+    for (let i = 0; i < 16; i++) {
+      const { puzzle, solution } = generatePuzzle(diff, nextSeed());
       const st = findStepOfKind(puzzle, "naked_single", solution);
       if (st) return { lessonId, puzzle, solution, targetStep: st };
+      const g = puzzle.slice();
+      for (let k = 0; k < 4; k++) {
+        const hs = findStepOfKind(g, "hidden_single", solution);
+        if (!hs) break;
+        g[hs.index] = hs.digit;
+        const ns = findStepOfKind(g, "naked_single", solution);
+        if (ns) {
+          fallback = { lessonId, puzzle: g, solution, targetStep: ns };
+          break;
+        }
+      }
+      if (fallback && i >= 6) return fallback;
     }
+    if (fallback) return fallback;
   }
 
   if (lessonId === "hidden_single") {
-    for (let i = 0; i < 15; i++) {
-      const { puzzle, solution } = generatePuzzle(1, nextSeed());
-      const g = puzzle.slice();
-      while (true) {
-        const ns = findStepOfKind(g, "naked_single", solution);
-        if (ns) {
-          g[ns.index] = ns.digit;
-          continue;
+    const diff = explicit ? difficulty : 1;
+    let fallback = null;
+    for (let i = 0; i < 18; i++) {
+      const { puzzle, solution } = generatePuzzle(diff, nextSeed());
+      // Erst direkt am Startbrett prüfen (erhält gewählten Schwierigkeitsgrad!)
+      const hsDirect = findStepOfKind(puzzle, "hidden_single", solution);
+      if (hsDirect) {
+        if (explicit) return { lessonId, puzzle, solution, targetStep: hsDirect };
+        if (!fallback) fallback = { lessonId, puzzle, solution, targetStep: hsDirect };
+      }
+      if (!explicit || diff <= 1) {
+        const g = puzzle.slice();
+        while (true) {
+          const ns = findStepOfKind(g, "naked_single", solution);
+          if (ns) {
+            g[ns.index] = ns.digit;
+            continue;
+          }
+          const hs = findStepOfKind(g, "hidden_single", solution);
+          if (hs) return { lessonId, puzzle: g, solution, targetStep: hs };
+          break;
         }
-        const hs = findStepOfKind(g, "hidden_single", solution);
-        if (hs) return { lessonId, puzzle: g, solution, targetStep: hs };
-        break;
       }
     }
+    if (fallback) return fallback;
   }
 
   if (["pointing", "boxline", "naked_pair", "hidden_pair"].includes(lessonId)) {
-    for (let i = 0; i < 30; i++) {
-      const { puzzle, solution } = generatePuzzle(3, nextSeed());
-      const g = puzzle.slice();
-      while (true) {
-        const ns = findStepOfKind(g, "naked_single", solution);
-        if (ns) {
-          g[ns.index] = ns.digit;
-          continue;
+    const diffsToTry = explicit
+      ? [difficulty, ...[1, 2, 3].filter((d) => d > difficulty)]
+      : [3];
+    for (const dTry of diffsToTry) {
+      let bestAfterSingles = null;
+      const attempts = dTry === difficulty ? 22 : 16;
+      for (let i = 0; i < attempts; i++) {
+        const { puzzle, solution } = generatePuzzle(dTry, nextSeed());
+        // 1. Direkt am ungekürzten Brett prüfen (behält exakte Schwierigkeitsstufe!)
+        const direct = findStepOfKind(puzzle, lessonId, solution);
+        if (direct && (explicit || dTry >= 2)) {
+          return { lessonId, puzzle, solution, targetStep: direct };
         }
-        const hs = findStepOfKind(g, "hidden_single", solution);
-        if (hs) {
-          g[hs.index] = hs.digit;
-          continue;
+        // 2. Falls nicht direkt sichtbar, Singles vorschalten
+        const g = puzzle.slice();
+        while (true) {
+          const ns = findStepOfKind(g, "naked_single", solution);
+          if (ns) {
+            g[ns.index] = ns.digit;
+            continue;
+          }
+          const hs = findStepOfKind(g, "hidden_single", solution);
+          if (hs) {
+            g[hs.index] = hs.digit;
+            continue;
+          }
+          break;
         }
-        break;
+        if (!g.includes(0)) continue;
+        const target = findStepOfKind(g, lessonId, solution);
+        if (target) {
+          if (!explicit) return { lessonId, puzzle: g, solution, targetStep: target };
+          const a = analyzePuzzle(g);
+          if (a.difficultyIndex === dTry) {
+            return { lessonId, puzzle: g, solution, targetStep: target };
+          }
+          if (!bestAfterSingles) bestAfterSingles = { lessonId, puzzle: g, solution, targetStep: target };
+        }
       }
-      if (!g.includes(0)) continue;
-      const target = findStepOfKind(g, lessonId, solution);
-      if (target) return { lessonId, puzzle: g, solution, targetStep: target };
+      if (bestAfterSingles) return bestAfterSingles;
     }
   }
 
-  const diff = [1, 2, 3][Math.floor(rng() * 3)];
+  const diff = explicit ? difficulty : [1, 2, 3][Math.floor(rng() * 3)];
   const { puzzle, solution } = generatePuzzle(diff, nextSeed());
   const st = findNextStep(puzzle, solution);
   return { lessonId, puzzle, solution, targetStep: st };

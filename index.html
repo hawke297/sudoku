@@ -108,18 +108,29 @@
         <button id="btn-solver-exit" class="ctrl-btn">Löser<br />beenden</button>
       </div>
 
-      <!-- Schule-Bedienleiste (2x5) -->
-      <div id="controls-school" class="controls-grid grid-5-school hidden">
-        <select id="sel-lesson" class="ctrl-select" aria-label="Lektion"></select>
-        <button id="btn-school-new" class="ctrl-btn">Neue<br />Übung</button>
-        <button id="btn-school-hint" class="ctrl-btn">Tipp<br />(1/3)</button>
-        <button id="btn-school-rule" class="ctrl-btn">Regel<br />erklären</button>
-        <button id="btn-school-solve" class="ctrl-btn">Komplett<br />lösen</button>
-        <button id="btn-school-undo" class="ctrl-btn" disabled>↶ Zurück</button>
-        <button id="btn-school-notes" class="ctrl-btn">Notizen:<br />Auto</button>
-        <button id="btn-school-pencil" class="ctrl-btn" aria-pressed="false">✎ Stift:<br />Aus</button>
-        <button id="btn-school-save" class="ctrl-btn">💾<br />Speichern</button>
-        <button id="btn-school-exit" class="ctrl-btn">Schule<br />beenden</button>
+      <!-- Schule-Bedienleiste (Auswahlzeile + 2x4 Tasten) -->
+      <div id="controls-school" class="controls-school-wrap hidden">
+        <div class="school-top-row">
+          <select id="sel-lesson" class="ctrl-select" aria-label="Lektion"></select>
+          <select id="sel-school-difficulty" class="ctrl-select" aria-label="Schwierigkeit (Schule)">
+            <option value="-1">Stufe: Auto</option>
+            <option value="0">Easy</option>
+            <option value="1">Medium</option>
+            <option value="2">Hard</option>
+            <option value="3">Very Hard</option>
+          </select>
+          <button id="btn-school-new" class="ctrl-btn">Neue<br />Übung</button>
+        </div>
+        <div class="controls-grid grid-4">
+          <button id="btn-school-hint" class="ctrl-btn">Tipp<br />(1/3)</button>
+          <button id="btn-school-rule" class="ctrl-btn">Regel<br />erklären</button>
+          <button id="btn-school-solve" class="ctrl-btn">Komplett<br />lösen</button>
+          <button id="btn-school-save" class="ctrl-btn">💾<br />Speichern</button>
+          <button id="btn-school-undo" class="ctrl-btn" disabled>↶ Zurück</button>
+          <button id="btn-school-notes" class="ctrl-btn">Notizen:<br />Auto</button>
+          <button id="btn-school-pencil" class="ctrl-btn" aria-pressed="false">✎ Stift:<br />Aus</button>
+          <button id="btn-school-exit" class="ctrl-btn">Schule<br />beenden</button>
+        </div>
       </div>
     </section>
 
