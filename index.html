@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0F172A" />
+  <title>Sudoku 3</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Kopfzeile / Modus-Umschalter & Aktionen -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <img src="./icon.svg" alt="" class="brand-icon" />
+        <span id="app-title" class="brand-title">Sudoku 3</span>
+        <span id="timer-badge" class="timer-badge">0:00:00</span>
+      </div>
+      <nav class="topbar-nav" aria-label="Modi">
+        <button id="nav-game" class="nav-pill active" data-mode="game">Spiel</button>
+        <button id="nav-solver" class="nav-pill" data-mode="solver">Löser</button>
+        <button id="nav-school" class="nav-pill" data-mode="school">Schule</button>
+      </nav>
+      <div class="topbar-tools">
+        <button id="btn-daily" class="tool-btn" title="Tages-Sudoku (Datum wählbar)">📅</button>
+        <button id="btn-library" class="tool-btn" title="Gespeicherte Sudokus (Strg+O)">📂</button>
+        <button id="btn-highscores" class="tool-btn" title="Highscores">🏆</button>
+        <button id="btn-print" class="tool-btn" title="Drucken / PDF">🖨️</button>
+        <button id="btn-options" class="tool-btn" title="Optionen">⚙️</button>
+        <button id="btn-theme" class="tool-btn" title="Hell / Dunkel umschalten">☀️</button>
+      </div>
+    </header>
+
+    <!-- Spielfeld mit Overlays -->
+    <main class="board-stage">
+      <div id="board-wrap" class="board-wrap">
+        <div id="board" class="sudoku-board" role="grid" aria-label="Sudoku Spielfeld"></div>
+        <div id="banner-pause" class="overlay-banner hidden">PAUSE</div>
+        <div id="banner-done" class="overlay-banner dismissible hidden" title="Klicken zum Ausblenden">DONE</div>
+        <div id="banner-lose" class="overlay-banner dismissible hidden" title="Klicken zum Ausblenden">YOU LOSE</div>
+        <div id="banner-busy" class="overlay-banner hidden">Generiere Sudoku…</div>
+      </div>
+    </main>
+
+    <!-- Statuszeile (feste Höhe, kein Springen) -->
+    <section class="status-bar">
+      <!-- Spiel-Status -->
+      <div id="status-game" class="status-row">
+        <span id="lbl-streak" class="status-left">Serie: 0</span>
+        <div id="lives-box" class="lives-box" aria-label="5 Leben">
+          <span class="life-x">x</span>
+          <span class="life-x">x</span>
+          <span class="life-x">x</span>
+          <span class="life-x">x</span>
+          <span class="life-x">x</span>
+        </div>
+        <span id="lbl-mode-badge" class="status-right"></span>
+      </div>
+
+      <!-- Löser-Status -->
+      <div id="status-solver" class="status-row hidden">
+        <span id="lbl-solver-left" class="status-left">Vorgaben: 0</span>
+        <span id="lbl-solver-right" class="status-right">Zahlen eingeben…</span>
+      </div>
+
+      <!-- Schule-Status -->
+      <div id="status-school" class="status-row hidden">
+        <span id="lbl-school-left" class="status-left">Schule · Gelöst: 0</span>
+        <span id="lbl-school-right" class="status-right"></span>
+      </div>
+    </section>
+
+    <!-- Ziffernreihe 1..9 + 10. Lösch-Feld (⌫) -->
+    <section id="num-row" class="num-row" aria-label="Ziffern"></section>
+
+    <!-- Umschaltbare Bedienleiste (2 Zeilen, zweizeilige Texte) -->
+    <section class="controls-wrap">
+      <!-- Spiel-Bedienleiste (2x4) -->
+      <div id="controls-game" class="controls-grid grid-4">
+        <button id="btn-new-game" class="ctrl-btn">Neues<br />Spiel</button>
+        <button id="btn-pause" class="ctrl-btn" disabled>Pause</button>
+        <button id="btn-help" class="ctrl-btn" disabled>Hilfe (3)</button>
+        <select id="sel-difficulty" class="ctrl-select" aria-label="Schwierigkeit">
+          <option value="0">Easy</option>
+          <option value="1">Medium</option>
+          <option value="2">Hard</option>
+          <option value="3">Very Hard</option>
+        </select>
+        <button id="btn-undo" class="ctrl-btn" disabled>↶ Zurück</button>
+        <button id="btn-notes" class="ctrl-btn">Notizen:<br />Auto</button>
+        <button id="btn-pencil" class="ctrl-btn" aria-pressed="false">✎ Stift:<br />Aus</button>
+        <button id="btn-save-game" class="ctrl-btn">💾<br />Speichern</button>
+      </div>
+
+      <!-- Löser-Bedienleiste (2x5) -->
+      <div id="controls-solver" class="controls-grid grid-5 hidden">
+        <button id="btn-solver-solve" class="ctrl-btn">Komplett<br />lösen</button>
+        <button id="btn-solver-step" class="ctrl-btn">Nächster<br />Schritt</button>
+        <button id="btn-solver-reset" class="ctrl-btn">Lösung<br />zurück</button>
+        <button id="btn-solver-clear" class="ctrl-btn">Brett<br />leeren</button>
+        <button id="btn-solver-save" class="ctrl-btn">💾<br />Speichern</button>
+        <button id="btn-solver-undo" class="ctrl-btn" disabled>↶ Zurück</button>
+        <button id="btn-solver-notes" class="ctrl-btn">Notizen:<br />Auto</button>
+        <button id="btn-solver-pencil" class="ctrl-btn" aria-pressed="false">✎ Stift:<br />Aus</button>
+        <button id="btn-solver-play" class="ctrl-btn">Selbst<br />spielen</button>
+        <button id="btn-solver-exit" class="ctrl-btn">Löser<br />beenden</button>
+      </div>
+
+      <!-- Schule-Bedienleiste (2x5) -->
+      <div id="controls-school" class="controls-grid grid-5-school hidden">
+        <select id="sel-lesson" class="ctrl-select" aria-label="Lektion"></select>
+        <button id="btn-school-new" class="ctrl-btn">Neue<br />Übung</button>
+        <button id="btn-school-hint" class="ctrl-btn">Tipp<br />(1/3)</button>
+        <button id="btn-school-rule" class="ctrl-btn">Regel<br />erklären</button>
+        <button id="btn-school-solve" class="ctrl-btn">Komplett<br />lösen</button>
+        <button id="btn-school-undo" class="ctrl-btn" disabled>↶ Zurück</button>
+        <button id="btn-school-notes" class="ctrl-btn">Notizen:<br />Auto</button>
+        <button id="btn-school-pencil" class="ctrl-btn" aria-pressed="false">✎ Stift:<br />Aus</button>
+        <button id="btn-school-save" class="ctrl-btn">💾<br />Speichern</button>
+        <button id="btn-school-exit" class="ctrl-btn">Schule<br />beenden</button>
+      </div>
+    </section>
+
+    <!-- Hinweiszeile -->
+    <footer id="lbl-hint" class="hint-bar">
+      Klick / 1–9: Zahl • ⌫ / Entf: Löschen • ✎ Stift / N / Rechtsklick: Kandidat rot streichen • Strg+Z: Zurück
+    </footer>
+  </div>
+
+  <!-- ================= MODALS ================= -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="modal-card" class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-title">Dialog</h2>
+        <button id="modal-close" class="modal-close" aria-label="Schließen">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-footer" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- Druckbereich (nur bei @media print sichtbar) -->
+  <div id="print-area" class="print-area"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

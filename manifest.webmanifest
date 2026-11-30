@@ -1,0 +1,17 @@
+{
+  "name": "Sudoku 3",
+  "short_name": "Sudoku 3",
+  "description": "Sudoku 3 mit Logik-Generator (4 Stufen), Eigener Löser, Sudoku-Schule, Tages-Sudoku, Sammlung, Highscores & Druckfunktion.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0F172A",
+  "theme_color": "#0F172A",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
