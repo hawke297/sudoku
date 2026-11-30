@@ -41,6 +41,7 @@ const dom = {
   navSolver: $("nav-solver"),
   navSchool: $("nav-school"),
   btnDaily: $("btn-daily"),
+  btnSaveTop: $("btn-save-top"),
   btnLibrary: $("btn-library"),
   btnHighscores: $("btn-highscores"),
   btnPrint: $("btn-print"),
@@ -94,14 +95,12 @@ const dom = {
   selLesson: $("sel-lesson"),
   selSchoolDifficulty: $("sel-school-difficulty"),
   btnSchoolNew: $("btn-school-new"),
-  btnSchoolHint: $("btn-school-hint"),
+  btnSchoolStep: $("btn-school-step"),
   btnSchoolRule: $("btn-school-rule"),
   btnSchoolSolve: $("btn-school-solve"),
   btnSchoolUndo: $("btn-school-undo"),
   btnSchoolNotes: $("btn-school-notes"),
   btnSchoolPencil: $("btn-school-pencil"),
-  btnSchoolSave: $("btn-school-save"),
-  btnSchoolExit: $("btn-school-exit"),
 
   lblHint: $("lbl-hint"),
 
@@ -649,10 +648,7 @@ function renderStatusAndControls() {
         ? "var(--pair-border)"
         : "var(--muted-fg)";
 
-    const stage = state.school.hintStage;
-    dom.btnSchoolHint.innerHTML =
-      stage === 0 ? "Tipp<br />(1/3)" : stage === 1 ? "Tipp<br />(2/3)" : "Schritt<br />zeigen";
-    dom.btnSchoolHint.disabled = !state.school.grid.includes(0);
+    dom.btnSchoolStep.disabled = !state.school.grid.includes(0);
     dom.btnSchoolSolve.disabled = !state.school.grid.includes(0);
     dom.btnSchoolUndo.disabled = state.school.undoStack.length === 0;
     dom.btnSchoolNotes.innerHTML = state.school.notesOn ? "Notizen:<br />Auto" : "Notizen:<br />Aus";
@@ -1569,66 +1565,64 @@ function schoolEraseCell() {
   renderAll();
 }
 
-function schoolNextHint() {
+function schoolNextStep() {
   const sc = state.school;
   if (!sc.grid.includes(0)) return;
+  const lesson = SCHOOL_LESSONS.find((l) => l.id === sc.lessonId) || SCHOOL_LESSONS[0];
   const exclMasks = excludedSetsToMasks(sc.autoExcluded);
 
-  if (!sc.targetStep) {
-    // Versuche Lektions-Schritt, sonst allgemeinen nächsten Schritt
-    sc.targetStep =
-      findStepOfKind(sc.grid, sc.lessonId, sc.solution, exclMasks) ||
+  let st = null;
+  if (lesson.id === "mixed") {
+    st =
       findNextStep(sc.grid, sc.solution, exclMasks) ||
       findNextStep(sc.grid, sc.solution, null);
-  }
-  const st = sc.targetStep;
-  if (!st) return;
-
-  if (sc.hintStage === 0) {
-    sc.hintStage = 1;
-    sc.statusText = st.hintLevel1;
-    sc.statusClass = "";
-    setHint(st.hintLevel1);
-  } else if (sc.hintStage === 1) {
-    sc.hintStage = 2;
-    sc.notesOn = true;
-    sc.focusCells = st.focusCells || [];
-    if (st.index >= 0) state.selectedIndex = st.index;
-    sc.statusText = st.hintLevel2;
-    sc.statusClass = "pair";
-    setHint(st.hintLevel2, "hint-pair");
   } else {
-    // Stufe 3: Schritt direkt anwenden & erklären
-    pushSchoolUndo();
-    sc.focusCells = st.focusCells || [];
-    sc.elimDigits = new Map();
-    if (st.eliminations && st.eliminations.length > 0) {
-      sc.notesOn = true;
-      sc.stepIndex = -1;
-      for (const [ci, d] of st.eliminations) {
-        sc.autoExcluded[ci].add(d);
-        if (!sc.elimDigits.has(ci)) sc.elimDigits.set(ci, new Set());
-        sc.elimDigits.get(ci).add(d);
-      }
-      sc.statusText = `${st.technique}: ${st.explanation}`;
-      sc.statusClass = "pair";
-      setHint(sc.statusText, "hint-pair");
-    } else if (st.index >= 0 && st.digit > 0) {
-      sc.grid[st.index] = st.digit;
-      sc.autoExcluded[st.index].clear();
-      sc.stepIndex = st.index;
-      state.selectedIndex = st.index;
-      sc.statusText = `${st.technique}: ${st.explanation}`;
-      sc.statusClass = "ok";
-      setHint(sc.statusText, "hint-ok");
-    }
-    sc.hintStage = 0;
-    const nextMasks = excludedSetsToMasks(sc.autoExcluded);
-    sc.targetStep =
-      sc.lessonId === "mixed"
-        ? findNextStep(sc.grid, sc.solution, nextMasks)
-        : findStepOfKind(sc.grid, sc.lessonId, sc.solution, nextMasks);
+    st = findStepOfKind(sc.grid, lesson.id, sc.solution, exclMasks);
   }
+
+  if (!st) {
+    sc.stepIndex = -1;
+    sc.focusCells = [];
+    sc.elimDigits = new Map();
+    sc.statusText = `Kein „${lesson.shortName}“ auf dem aktuellen Brett – „Gemischt“ wählen oder „Neue Übung“.`;
+    sc.statusClass = "";
+    setHint(
+      `Kein „${lesson.shortName}“ auf dem aktuellen Brett gefunden – wähle „Gemischt“ für den nächsten allgemeinen Schritt oder „Neue Übung“.`
+    );
+    renderAll();
+    return;
+  }
+
+  pushSchoolUndo();
+  sc.focusCells = st.focusCells || [];
+  sc.elimDigits = new Map();
+  if (st.eliminations && st.eliminations.length > 0) {
+    sc.notesOn = true;
+    sc.stepIndex = -1;
+    for (const [ci, d] of st.eliminations) {
+      sc.autoExcluded[ci].add(d);
+      if (!sc.elimDigits.has(ci)) sc.elimDigits.set(ci, new Set());
+      sc.elimDigits.get(ci).add(d);
+    }
+    if (sc.focusCells.length) state.selectedIndex = sc.focusCells[0];
+    sc.statusText = `${st.technique}: ${st.explanation}`;
+    sc.statusClass = "pair";
+    setHint(sc.statusText, "hint-pair");
+  } else if (st.index >= 0 && st.digit > 0) {
+    sc.grid[st.index] = st.digit;
+    sc.autoExcluded[st.index].clear();
+    sc.stepIndex = st.index;
+    state.selectedIndex = st.index;
+    sc.statusText = `${st.technique}: ${st.explanation}`;
+    sc.statusClass = "ok";
+    setHint(sc.statusText, "hint-ok");
+  }
+  sc.hintStage = 0;
+  const nextMasks = excludedSetsToMasks(sc.autoExcluded);
+  sc.targetStep =
+    sc.lessonId === "mixed"
+      ? findNextStep(sc.grid, sc.solution, nextMasks)
+      : findStepOfKind(sc.grid, sc.lessonId, sc.solution, nextMasks);
   renderAll();
 }
 
@@ -1780,7 +1774,7 @@ function handleKeyDown(e) {
     }
     if (state.mode === "school") {
       e.preventDefault();
-      schoolNextHint();
+      schoolNextStep();
       return;
     }
   }
@@ -3234,8 +3228,8 @@ function openSchoolRuleModal() {
       p2.style.fontSize = "0.85rem";
       p2.style.color = "var(--muted-fg)";
       p2.textContent = lesson.isElimination
-        ? "Bedienung: Mit aktivem „✎ Stift“ (oder Rechtsklick / Shift+Ziffer) streichst du Kandidaten rot durch."
-        : "Bedienung: Feld anklicken und die passende Ziffer eingeben – „Tipp (1/3)“ hilft schrittweise.";
+        ? "Bedienung: Mit aktivem „✎ Stift“ (oder Rechtsklick / Shift+Ziffer) streichst du Kandidaten rot durch – „Nächster Schritt“ zeigt diese Strategie direkt."
+        : "Bedienung: Feld anklicken und die passende Ziffer eingeben – „Nächster Schritt“ führt den nächsten Schritt dieser Strategie aus.";
       body.appendChild(p2);
     },
     (footer) => {
@@ -3263,6 +3257,7 @@ function bindEvents() {
 
   // Topbar-Werkzeuge
   dom.btnDaily.addEventListener("click", openDailyModal);
+  dom.btnSaveTop.addEventListener("click", openSaveToLibraryModal);
   dom.btnLibrary.addEventListener("click", openLibraryModal);
   dom.btnHighscores.addEventListener("click", () => openHighscoresModal());
   dom.btnPrint.addEventListener("click", openPrintModal);
@@ -3324,7 +3319,7 @@ function bindEvents() {
     setHint(`Schwierigkeit „${lbl}“ gewählt – klicke auf „Neue Übung“ für ein neues Rätsel.`);
   });
   dom.btnSchoolNew.addEventListener("click", () => generateNewSchoolExercise(dom.selLesson.value));
-  dom.btnSchoolHint.addEventListener("click", schoolNextHint);
+  dom.btnSchoolStep.addEventListener("click", schoolNextStep);
   dom.btnSchoolRule.addEventListener("click", openSchoolRuleModal);
   dom.btnSchoolSolve.addEventListener("click", schoolSolveAll);
   dom.btnSchoolUndo.addEventListener("click", schoolUndo);
@@ -3333,8 +3328,6 @@ function bindEvents() {
     renderAll();
   });
   dom.btnSchoolPencil.addEventListener("click", togglePencilMode);
-  dom.btnSchoolSave.addEventListener("click", openSaveToLibraryModal);
-  dom.btnSchoolExit.addEventListener("click", () => switchMode("game"));
 
   // Modal schließen
   dom.modalClose.addEventListener("click", closeModal);
