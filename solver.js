@@ -464,7 +464,7 @@ export function generatePuzzle(difficulty, seed = null) {
   return { puzzle: bestPair.puzzle, solution: bestPair.solution };
 }
 
-export function analyzePuzzle(puzzle) {
+export function analyzePuzzle(puzzle, withSE = true) {
   const givenCount = puzzle.reduce((a, v) => a + (v !== 0 ? 1 : 0), 0);
   const conflicts = findConflicts(puzzle);
   if (conflicts.size > 0) {
@@ -476,12 +476,16 @@ export function analyzePuzzle(puzzle) {
       difficultyLabel: "",
       difficultyIndex: 0,
       givenCount,
+      seRating: null,
+      seLabel: "",
     };
   }
 
   const { count, solution, truncated } = solveGrid(puzzle, 2);
   let difficultyLabel = "";
   let difficultyIndex = 0;
+  let seRating = null;
+  let seLabel = "";
 
   if (count === 1 && !truncated) {
     if (solveByLogic(puzzle, false).solved) {
@@ -500,6 +504,11 @@ export function analyzePuzzle(puzzle) {
         difficultyIndex = 2;
       }
     }
+    if (withSE) {
+      const se = ratePuzzleSE(puzzle, solution);
+      seRating = se.rating;
+      seLabel = `SE ${se.rating.toFixed(1)}`;
+    }
   }
 
   return {
@@ -511,6 +520,8 @@ export function analyzePuzzle(puzzle) {
     difficultyIndex,
     givenCount,
     truncated,
+    seRating,
+    seLabel,
   };
 }
 
@@ -1208,4 +1219,178 @@ export function dailySeedForDate(dateStr, difficulty) {
   // dateStr: YYYY-MM-DD
   const ymd = parseInt(dateStr.replace(/-/g, ""), 10) || 20260101;
   return ymd * 10 + difficulty;
+}
+
+// ======================================================================
+// Sudoku Explainer (SE) Bewertung (1.0 .. 9.0) mit Cache
+// ======================================================================
+const _seCache = new Map();
+
+function seScoreForStep(step) {
+  const t = step.technique || "";
+  switch (step.kind) {
+    case "pointing": return 2.6;
+    case "boxline": return 2.8;
+    case "naked_pair": return 3.0;
+    case "x_wing": return 3.2;
+    case "hidden_pair": return 3.4;
+    case "naked_triple_quad": return t.includes("Quad") ? 5.0 : 3.6;
+    case "swordfish_jellyfish": return t.includes("Jellyfish") ? 5.2 : 3.8;
+    case "hidden_triple_quad": return t.includes("Quad") ? 5.4 : 4.0;
+    case "skyscraper_kite": return t.includes("Kite") ? 4.1 : 4.0;
+    case "xy_wing": return 4.2;
+    case "simple_coloring": return t.includes("Widerspruch") ? 4.5 : 4.2;
+    case "xyz_wing": return 4.4;
+    case "w_wing": return 4.4;
+    case "unique_rect": return t.includes("Typ 1") ? 4.5 : 4.6;
+    case "aic": return t.includes("3") ? 6.6 : t.includes("5") ? 7.0 : 7.2;
+    case "forcing_chain": return t.includes("Widerspruch") ? 8.0 : 7.5;
+    default: return 9.0;
+  }
+}
+
+export function ratePuzzleSE(puzzle, knownSolution = null) {
+  const key = puzzle.join("");
+  if (_seCache.has(key)) return _seCache.get(key);
+
+  const g = puzzle.slice();
+  const excl = new Int32Array(81);
+  let maxSE = 1.0;
+  let hardest = "Full House";
+
+  const record = (score, tech) => {
+    if (score > maxSE) {
+      maxSE = score;
+      hardest = tech;
+    }
+  };
+
+  // Hilfsfunktionen in exakter SE-Reihenfolge (1.0 -> 1.2 -> 1.5 -> 2.3)
+  const tryFullHouse = (masks) => {
+    for (const unit of UNITS) {
+      let emptyIdx = -1;
+      let cnt = 0;
+      for (let k = 0; k < 9; k++) {
+        if (g[unit[k]] === 0) {
+          emptyIdx = unit[k];
+          cnt++;
+          if (cnt > 1) break;
+        }
+      }
+      if (cnt === 1 && masks[emptyIdx] && (masks[emptyIdx] & (masks[emptyIdx] - 1)) === 0) {
+        g[emptyIdx] = maskToDigit(masks[emptyIdx]);
+        excl[emptyIdx] = 0;
+        record(1.0, "Full House");
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const tryHiddenSingleGroup = (group, score, label, masks) => {
+    for (const unit of group) {
+      for (let d = 1; d <= 9; d++) {
+        const b = bit(d);
+        let placed = false;
+        let pos = -1;
+        let cnt = 0;
+        for (let k = 0; k < 9; k++) {
+          const idx = unit[k];
+          if (g[idx] === d) {
+            placed = true;
+            break;
+          }
+          if (g[idx] === 0 && (masks[idx] & b)) {
+            pos = idx;
+            cnt++;
+            if (cnt > 1) break;
+          }
+        }
+        if (!placed && cnt === 1) {
+          g[pos] = d;
+          excl[pos] = 0;
+          record(score, label);
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  const tryNakedSingle = (masks) => {
+    for (let i = 0; i < 81; i++) {
+      if (g[i] === 0 && masks[i] && (masks[i] & (masks[i] - 1)) === 0) {
+        g[i] = maskToDigit(masks[i]);
+        excl[i] = 0;
+        record(2.3, "Naked Single");
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const advChain = [
+    stepPointing,
+    stepBoxLine,
+    stepNakedPair,
+    stepXWing,
+    stepHiddenPair,
+    stepNakedTripleQuad,
+    stepSwordfishJellyfish,
+    stepHiddenTripleQuad,
+    stepSkyscraperKite,
+    stepXYWing,
+    stepSimpleColoring,
+    stepXYZWing,
+    stepWWing,
+    stepUniqueRectangle,
+    stepAIC,
+    stepForcingChain,
+  ];
+
+  let sol = knownSolution;
+  let guard = 0;
+  while (g.includes(0) && guard < 350) {
+    guard++;
+    const masks = effectiveMasks(g, excl);
+    if (!masks) {
+      record(9.0, "Backtracking");
+      break;
+    }
+    if (tryFullHouse(masks)) continue;
+    if (tryHiddenSingleGroup(BOXES, 1.2, "Hidden Single (Block)", masks)) continue;
+    if (tryHiddenSingleGroup(ROWS, 1.5, "Hidden Single (Zeile)", masks)) continue;
+    if (tryHiddenSingleGroup(COLS, 1.5, "Hidden Single (Spalte)", masks)) continue;
+    if (tryNakedSingle(masks)) continue;
+
+    let progressed = false;
+    for (const fn of advChain) {
+      const st = fn(g, masks);
+      if (st) {
+        record(seScoreForStep(st), st.technique);
+        if (st.eliminations && st.eliminations.length > 0) {
+          for (const [ci, d] of st.eliminations) excl[ci] |= bit(d);
+        } else if (st.index >= 0 && st.digit > 0) {
+          g[st.index] = st.digit;
+          excl[st.index] = 0;
+        }
+        progressed = true;
+        break;
+      }
+    }
+    if (!progressed) {
+      if (!sol) sol = solveGrid(g, 1).solution;
+      if (!sol) break;
+      const fb = stepFallback(g, masks, sol);
+      if (!fb) break;
+      record(9.0, "Backtracking / Extrem");
+      g[fb.index] = fb.digit;
+      excl[fb.index] = 0;
+    }
+  }
+
+  const result = { rating: Math.round(maxSE * 10) / 10, hardest };
+  if (_seCache.size >= 200) _seCache.delete(_seCache.keys().next().value);
+  _seCache.set(key, result);
+  return result;
 }

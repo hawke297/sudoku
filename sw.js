@@ -1,4 +1,4 @@
-const CACHE_NAME = "sudoku3-pwa-v4";
+const CACHE_NAME = "sudoku3-pwa-v5";
 const ASSETS = [
   "./",
   "./index.html",
@@ -7,6 +7,7 @@ const ASSETS = [
   "./solver.js",
   "./storage.js",
   "./app.js",
+  "./lose.mp3",
   "./manifest.webmanifest",
   "./icon.svg"
 ];

@@ -13,6 +13,7 @@ import {
   findStepOfKind,
   generatePuzzle,
   generateSchoolExercise,
+  ratePuzzleSE,
   solveGrid,
 } from "./solver.js";
 import {
@@ -131,7 +132,9 @@ const state = {
   notesMode: "auto", // "off" | "manual" | "auto"
   directErrorCheck: true, // true = 5-Leben-Modus, false = Freier Modus
   conflictHighlight: true,
+  soundEnabled: true,
   pencilMode: false,
+  seLabel: "",
 
   selectedIndex: -1,
   errorIndex: -1,
@@ -198,6 +201,7 @@ const state = {
     notesOn: true,
     undoStack: [],
     difficultyLabel: "",
+    seLabel: "",
     solvedCount: 0,
     targetStep: null,
     hintStage: 0, // 0..3
@@ -225,6 +229,22 @@ let cellEls = [];
 let numBtnEls = [];
 let timerInterval = null;
 let currentModalCloseCb = null;
+const loseAudio = typeof Audio !== "undefined" ? new Audio("./lose.mp3") : null;
+if (loseAudio) loseAudio.preload = "auto";
+
+function playLoseSound() {
+  if (!state.soundEnabled || !loseAudio) return;
+  try {
+    loseAudio.currentTime = 0;
+    const p = loseAudio.play();
+    if (p && typeof p.catch === "function") p.catch(() => {});
+  } catch {}
+}
+
+function fmtDiffSE(diff, se) {
+  if (diff && se) return `${diff} · ${se}`;
+  return diff || se || "";
+}
 
 // ======================================================================
 // Hilfsfunktionen
@@ -400,15 +420,16 @@ function renderTopbarAndMode() {
   let title = "Sudoku 3";
   if (state.mode === "game") {
     const diff = DIFFICULTY_NAMES[state.difficulty] || "Medium";
-    if (state.isDaily) title = `Sudoku 3 · Tag (${diff})`;
-    else if (state.activeLibraryComment) title = `Sudoku 3 · ${state.activeLibraryComment}`;
-    else title = `Sudoku 3 · ${diff}`;
+    const ds = fmtDiffSE(diff, state.seLabel);
+    if (state.isDaily) title = `Sudoku 3 · Tag (${ds})`;
+    else if (state.activeLibraryComment) title = state.seLabel ? `Sudoku 3 · ${state.activeLibraryComment} (${state.seLabel})` : `Sudoku 3 · ${state.activeLibraryComment}`;
+    else title = `Sudoku 3 · ${ds}`;
   } else if (state.mode === "solver") {
-    const d = state.solver.analysis?.difficultyLabel;
-    title = d ? `Sudoku 3 · Löser (${d})` : "Sudoku 3 · Löser";
+    const ds = fmtDiffSE(state.solver.analysis?.difficultyLabel, state.solver.analysis?.seLabel);
+    title = ds ? `Sudoku 3 · Löser (${ds})` : "Sudoku 3 · Löser";
   } else {
-    const d = state.school.difficultyLabel;
-    title = d ? `Sudoku 3 · Schule (${d})` : "Sudoku 3 · Schule";
+    const ds = fmtDiffSE(state.school.difficultyLabel, state.school.seLabel);
+    title = ds ? `Sudoku 3 · Schule (${ds})` : "Sudoku 3 · Schule";
   }
   dom.appTitle.textContent = title;
   document.title = title;
@@ -577,14 +598,15 @@ function renderStatusAndControls() {
     const xEls = dom.livesBox.querySelectorAll(".life-x");
     xEls.forEach((el, idx) => el.classList.toggle("active", idx < state.errorsCount));
 
+    const seSuffix = state.seLabel ? ` · ${state.seLabel}` : "";
     if (state.isDaily) {
-      dom.lblModeBadge.textContent = `Tages-Sudoku (${isoToGermanDate(state.dailyDate)})`;
+      dom.lblModeBadge.textContent = `Tages-Sudoku (${isoToGermanDate(state.dailyDate)})${seSuffix}`;
     } else if (state.isCustomGame) {
-      dom.lblModeBadge.textContent = state.activeLibraryComment || "Eigenes Sudoku";
+      dom.lblModeBadge.textContent = `${state.activeLibraryComment || "Eigenes Sudoku"}${seSuffix}`;
     } else if (!state.directErrorCheck) {
-      dom.lblModeBadge.textContent = "Freier Modus";
+      dom.lblModeBadge.textContent = `Freier Modus${seSuffix}`;
     } else {
-      dom.lblModeBadge.textContent = DIFFICULTY_NAMES[state.difficulty];
+      dom.lblModeBadge.textContent = `${DIFFICULTY_NAMES[state.difficulty]}${seSuffix}`;
     }
 
     dom.selDifficulty.value = String(state.difficulty);
@@ -602,7 +624,8 @@ function renderStatusAndControls() {
     const a = state.solver.analysis;
     const givensCount = state.solver.givens.reduce((acc, v) => acc + (v !== 0 ? 1 : 0), 0);
     if (a && a.difficultyLabel) {
-      dom.lblSolverLeft.textContent = `Vorgaben: ${givensCount} · Stufe: ${a.difficultyLabel}`;
+      const sePart = a.seLabel ? ` · ${a.seLabel}` : "";
+      dom.lblSolverLeft.textContent = `Vorgaben: ${givensCount} · ${a.difficultyLabel}${sePart}`;
     } else {
       dom.lblSolverLeft.textContent = `Vorgaben: ${givensCount}`;
     }
@@ -636,7 +659,8 @@ function renderStatusAndControls() {
   } else if (state.mode === "school") {
     dom.selLesson.value = state.school.lessonId;
     dom.selSchoolDifficulty.value = String(state.school.difficultyPref);
-    const diffPart = state.school.difficultyLabel ? ` · ${state.school.difficultyLabel}` : "";
+    const ds = fmtDiffSE(state.school.difficultyLabel, state.school.seLabel);
+    const diffPart = ds ? ` · ${ds}` : "";
     dom.lblSchoolLeft.textContent = `Schule${diffPart} · Gelöst: ${state.school.solvedCount}`;
     dom.lblSchoolRight.textContent = state.school.statusText;
     dom.lblSchoolRight.style.color =
@@ -704,6 +728,7 @@ function persistSession() {
     notesMode: state.notesMode,
     directErrorCheck: state.directErrorCheck,
     conflictHighlight: state.conflictHighlight,
+    soundEnabled: state.soundEnabled,
     streakCounts: state.streakCounts,
     streakSeconds: state.streakSeconds,
     streakHelps: state.streakHelps,
@@ -723,6 +748,7 @@ function restoreSession() {
   if (["off", "manual", "auto"].includes(s.notesMode)) state.notesMode = s.notesMode;
   if (typeof s.directErrorCheck === "boolean") state.directErrorCheck = s.directErrorCheck;
   if (typeof s.conflictHighlight === "boolean") state.conflictHighlight = s.conflictHighlight;
+  if (typeof s.soundEnabled === "boolean") state.soundEnabled = s.soundEnabled;
   if (s.streakCounts) {
     state.streakCounts = {
       Easy: s.streakCounts.Easy || 0,
@@ -756,6 +782,8 @@ function restoreSession() {
     state.helpsUsed = g.helpsUsed ?? 0;
     state.errorsCount = g.errorsCount ?? 0;
     state.elapsedSeconds = g.elapsedSeconds ?? 0;
+    const se = ratePuzzleSE(state.givens, state.solution);
+    state.seLabel = `SE ${se.rating.toFixed(1)}`;
     renderAll();
     setHint(state.isPaused ? "Gespeichertes Spiel pausiert geladen – klicke auf „Weiter“." : defaultHintForMode());
   } else {
@@ -885,6 +913,8 @@ function startNewGame(difficulty, opts = {}) {
     state.helpsUsed = 0;
     state.errorsCount = 0;
     state.elapsedSeconds = opts.elapsedSeconds || 0;
+    const se = ratePuzzleSE(state.givens, state.solution);
+    state.seLabel = `SE ${se.rating.toFixed(1)}`;
     delete dom.bannerDone.dataset.dismissed;
     delete dom.bannerLose.dataset.dismissed;
 
@@ -1094,6 +1124,7 @@ function triggerGameLose(reasonText = "5 Fehler erreicht – YOU LOSE.") {
   state.gameActive = false;
   state.isPaused = false;
   delete dom.bannerLose.dataset.dismissed;
+  playLoseSound();
   setHint(reasonText, "hint-warn");
   renderAll();
 
@@ -1338,9 +1369,11 @@ function updateSchoolDifficulty() {
   const a = analyzePuzzle(sc.givens);
   if (a.difficultyLabel) {
     sc.difficultyLabel = a.difficultyLabel;
+    sc.seLabel = a.seLabel || "";
   } else {
     const a2 = analyzePuzzle(sc.grid);
     sc.difficultyLabel = a2.difficultyLabel || "";
+    sc.seLabel = a2.seLabel || "";
   }
 }
 
@@ -1918,7 +1951,7 @@ function openSaveToLibraryModal() {
     defaultComment =
       state.activeLibraryComment ||
       (state.isDaily ? `Tages-Sudoku ${isoToGermanDate(state.dailyDate)}` : `${DIFFICULTY_NAMES[state.difficulty]} Sudoku`);
-    diffLabel = DIFFICULTY_NAMES[state.difficulty];
+    diffLabel = fmtDiffSE(DIFFICULTY_NAMES[state.difficulty], state.seLabel);
     diffIdx = state.difficulty;
     sol = state.solution.slice();
     status = state.gameWon ? "Gelöst" : "In Arbeit";
@@ -1926,14 +1959,14 @@ function openSaveToLibraryModal() {
   } else if (state.mode === "solver") {
     existingId = state.solver.activeLibraryId;
     defaultComment = state.solver.activeLibraryComment || "Löser-Sudoku";
-    diffLabel = state.solver.analysis?.difficultyLabel || "";
+    diffLabel = fmtDiffSE(state.solver.analysis?.difficultyLabel, state.solver.analysis?.seLabel);
     diffIdx = state.solver.analysis?.difficultyIndex ?? 1;
     sol = state.solver.solution ? state.solver.solution.slice() : empty81();
     status = !grid.includes(0) ? "Gelöst" : "Neu";
   } else {
     existingId = state.school.activeLibraryId;
     defaultComment = state.school.activeLibraryComment || `Schule (${state.school.difficultyLabel || "Übung"})`;
-    diffLabel = state.school.difficultyLabel || "";
+    diffLabel = fmtDiffSE(state.school.difficultyLabel, state.school.seLabel);
     diffIdx = Math.max(0, DIFFICULTY_NAMES.indexOf(diffLabel));
     sol = state.school.solution.slice();
     status = !grid.includes(0) ? "Gelöst" : "In Arbeit";
@@ -2518,6 +2551,20 @@ function openOptionsModal() {
       lblDark.appendChild(document.createTextNode("Dunkles Design (Dark Mode)"));
       body.appendChild(lblDark);
 
+      // Soundeffekte
+      const lblSound = document.createElement("label");
+      lblSound.className = "check-row";
+      const chkSound = document.createElement("input");
+      chkSound.type = "checkbox";
+      chkSound.checked = state.soundEnabled;
+      chkSound.addEventListener("change", () => {
+        state.soundEnabled = chkSound.checked;
+        persistSession();
+      });
+      lblSound.appendChild(chkSound);
+      lblSound.appendChild(document.createTextNode("Soundeffekte (z. B. bei YOU LOSE)"));
+      body.appendChild(lblSound);
+
       // Aktionen: Lösung anzeigen & Serie zurücksetzen
       const sep = document.createElement("hr");
       sep.style.borderColor = "var(--btn-border)";
@@ -2890,15 +2937,16 @@ function openPrintModal() {
                     : state.mode === "school"
                     ? state.school.solution
                     : state.solver.solution || solveGrid(g, 1).solution;
-                const label =
+                const baseLabel =
                   state.mode === "game"
                     ? DIFFICULTY_NAMES[state.difficulty]
                     : state.mode === "school"
                     ? state.school.difficultyLabel || "Schule"
                     : state.solver.analysis?.difficultyLabel || "Löser";
+                const se = ratePuzzleSE(g, sol);
                 items.push({
                   title: state.activeLibraryComment || "Aktives Sudoku",
-                  subtitle: label,
+                  subtitle: `${baseLabel} · SE ${se.rating.toFixed(1)}`,
                   puzzle: g.slice(),
                   solution: sol || empty81(),
                 });
@@ -2909,9 +2957,10 @@ function openPrintModal() {
                 const diffs = dailyDiffVal === "all" ? [0, 1, 2, 3] : [Number(dailyDiffVal)];
                 for (const d of diffs) {
                   const { puzzle, solution } = generatePuzzle(d, dailySeedForDate(iso, d));
+                  const se = ratePuzzleSE(puzzle, solution);
                   items.push({
                     title: `Tages-Sudoku (${ger})`,
-                    subtitle: DIFFICULTY_NAMES[d],
+                    subtitle: `${DIFFICULTY_NAMES[d]} · SE ${se.rating.toFixed(1)}`,
                     puzzle,
                     solution,
                   });
@@ -2927,9 +2976,10 @@ function openPrintModal() {
                   const idx = state.printBatch.items.length;
                   const d = batchDiff === "mixed" ? idx % 4 : Number(batchDiff);
                   const { puzzle, solution } = generatePuzzle(d);
+                  const se = ratePuzzleSE(puzzle, solution);
                   state.printBatch.items.push({
                     title: `Sudoku #${idx + 1}`,
-                    subtitle: DIFFICULTY_NAMES[d],
+                    subtitle: `${DIFFICULTY_NAMES[d]} · SE ${se.rating.toFixed(1)}`,
                     puzzle,
                     solution,
                   });
